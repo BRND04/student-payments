@@ -108,6 +108,42 @@
 
         <!-- Dashboard View -->
         <div id="dashboard-view" class="hidden">
+            <!-- Summary Cards -->
+            <div id="summary-container" class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+                <!-- Combined Payment Card -->
+                <div class="card">
+                    <div class="card-header">
+                        <h3 class="text-lg font-bold">Next Combined Payment</h3>
+                    </div>
+                    <div class="p-6 text-center">
+                        <p id="combined-payment-amount" class="text-4xl font-black text-green-600">£0.00</p>
+                    </div>
+                </div>
+                <!-- Credit Balance Card -->
+                <div class="card">
+                    <div class="card-header">
+                        <h3 class="text-lg font-bold">Balance Calculator</h3>
+                    </div>
+                    <div class="p-6">
+                        <div class="mb-3">
+                            <label for="credit-balance-input" class="text-sm text-gray-500 mb-1 block">Your Credit Balance (£)</label>
+                            <input type="number" id="credit-balance-input" placeholder="e.g. 150.50" min="0" step="0.01" class="w-full form-input rounded-lg p-2 text-lg">
+                        </div>
+                        <div class="text-sm space-y-1">
+                           <div class="flex justify-between">
+                                <span class="text-gray-600">Amount Deducted:</span>
+                                <span id="deducted-amount" class="font-semibold text-red-600">£0.00</span>
+                           </div>
+                           <hr class="my-1 border-t border-gray-200">
+                           <div class="flex justify-between font-bold">
+                                <span class="text-gray-800">Remaining Funds:</span>
+                                <span id="remaining-balance" class="font-semibold text-green-700">£0.00</span>
+                           </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <div id="streams-container" class="space-y-6">
                 <!-- Payment stream cards will be injected here by JS -->
             </div>
@@ -212,11 +248,18 @@
                 firstPaymentAmountInput: document.getElementById('first-payment-amount'),
                 firstPaymentDateInput: document.getElementById('first-payment-date'),
                 paymentFrequencyInput: document.getElementById('payment-frequency'),
+                // Summary Elements
+                summaryContainer: document.getElementById('summary-container'),
+                combinedPaymentAmountEl: document.getElementById('combined-payment-amount'),
+                creditBalanceInputEl: document.getElementById('credit-balance-input'),
+                deductedAmountEl: document.getElementById('deducted-amount'),
+                remainingBalanceEl: document.getElementById('remaining-balance'),
             };
 
             // --- STATE MANAGEMENT ---
             let state = {
                 streams: [],
+                creditBalance: 0,
             };
             let pendingAction = null; // To hold the function to execute on confirmation
 
@@ -256,19 +299,58 @@
                     app.onboardingView.classList.remove('hidden');
                     app.dashboardView.classList.add('hidden');
                     app.addStreamFab.classList.add('hidden');
+                    app.summaryContainer.classList.add('hidden');
                 } else {
                     app.onboardingView.classList.add('hidden');
                     app.dashboardView.classList.remove('hidden');
                     app.addStreamFab.classList.remove('hidden');
+                    app.summaryContainer.classList.remove('hidden');
                     
                     state.streams.forEach(stream => {
                         const card = createStreamCard(stream);
                         app.streamsContainer.appendChild(card);
                     });
+                    renderSummary();
                 }
             };
 
             // --- BUSINESS LOGIC & HELPERS ---
+            const formatAsCurrency = (amount) => {
+                return (amount || 0).toLocaleString('en-GB', { style: 'currency', currency: 'GBP' });
+            };
+
+            const renderSummary = () => {
+                let totalNextPayment = 0;
+                state.streams.forEach(stream => {
+                    const isComplete = stream.receivedCount >= stream.totalPayments;
+                    if (!isComplete) {
+                        let nextPayment = stream.amount;
+                        if (stream.receivedCount === 0 && stream.firstPaymentAmount) {
+                            nextPayment = stream.firstPaymentAmount;
+                        }
+                        totalNextPayment += nextPayment;
+                    }
+                });
+
+                app.combinedPaymentAmountEl.textContent = formatAsCurrency(totalNextPayment);
+
+                // Calculator Logic
+                const creditBalance = parseFloat(state.creditBalance) || 0;
+                app.creditBalanceInputEl.value = creditBalance > 0 ? creditBalance : '';
+                const remaining = totalNextPayment - creditBalance;
+
+                app.deductedAmountEl.textContent = formatAsCurrency(creditBalance);
+                app.remainingBalanceEl.textContent = formatAsCurrency(remaining);
+
+                if (remaining < 0) {
+                    app.remainingBalanceEl.classList.remove('text-green-700');
+                    app.remainingBalanceEl.classList.add('text-red-600');
+                } else {
+                    app.remainingBalanceEl.classList.remove('text-red-600');
+                    app.remainingBalanceEl.classList.add('text-green-700');
+                }
+            };
+
             const getNextPaymentDate = (stream) => {
                 const firstDate = new Date(stream.firstPaymentDate + 'T00:00:00'); // Avoid timezone issues
                 if (stream.receivedCount >= stream.totalPayments) return null;
@@ -333,7 +415,7 @@
                         totalReceivedNum = firstAmount + (stream.amount * (stream.receivedCount - 1));
                     }
                 }
-                const totalReceived = totalReceivedNum.toLocaleString('en-GB', { style: 'currency', currency: 'GBP' });
+                const totalReceived = formatAsCurrency(totalReceivedNum);
 
                 card.innerHTML = `
                     <div class="card-header flex justify-between items-center">
@@ -344,7 +426,7 @@
                         <div class="flex justify-between items-center mb-4">
                             <div>
                                 <p class="text-sm text-gray-500">Next Payment</p>
-                                <p class="text-2xl font-bold text-green-600">£${parseFloat(nextPaymentDisplayAmount).toFixed(2)}</p>
+                                <p class="text-2xl font-bold text-green-600">${formatAsCurrency(nextPaymentDisplayAmount)}</p>
                             </div>
                             <div class="text-right">
                                ${countdownText}
@@ -429,6 +511,12 @@
                 showConfirmModal('Reset All Data', 'Are you sure you want to delete ALL data? This cannot be undone.');
             };
 
+            const handleCreditBalanceChange = (event) => {
+                state.creditBalance = parseFloat(event.target.value) || 0;
+                saveState();
+                renderSummary();
+            };
+
             const handleConfirmAction = () => {
                 if (typeof pendingAction === 'function') {
                     pendingAction();
@@ -448,6 +536,7 @@
                 app.resetAppBtn.addEventListener('click', handleResetApp);
                 app.confirmActionBtn.addEventListener('click', handleConfirmAction);
                 app.cancelConfirmBtn.addEventListener('click', hideConfirmModal);
+                app.creditBalanceInputEl.addEventListener('input', handleCreditBalanceChange);
 
                 // Initial load
                 loadState();
