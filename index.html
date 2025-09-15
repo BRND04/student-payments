@@ -117,6 +117,7 @@
                     </div>
                     <div class="p-6 text-center">
                         <p id="combined-payment-amount" class="text-4xl font-black text-green-600">£0.00</p>
+                        <p id="next-payment-countdown" class="text-md text-gray-500 mt-1"></p>
                     </div>
                 </div>
                 <!-- Credit Balance Card -->
@@ -251,6 +252,7 @@
                 // Summary Elements
                 summaryContainer: document.getElementById('summary-container'),
                 combinedPaymentAmountEl: document.getElementById('combined-payment-amount'),
+                nextPaymentCountdownEl: document.getElementById('next-payment-countdown'),
                 creditBalanceInputEl: document.getElementById('credit-balance-input'),
                 deductedAmountEl: document.getElementById('deducted-amount'),
                 remainingBalanceEl: document.getElementById('remaining-balance'),
@@ -321,6 +323,8 @@
 
             const renderSummary = () => {
                 let totalNextPayment = 0;
+                let earliestNextDate = null;
+
                 state.streams.forEach(stream => {
                     const isComplete = stream.receivedCount >= stream.totalPayments;
                     if (!isComplete) {
@@ -329,10 +333,32 @@
                             nextPayment = stream.firstPaymentAmount;
                         }
                         totalNextPayment += nextPayment;
+
+                        const nextDate = getNextPaymentDate(stream);
+                        if (nextDate && (!earliestNextDate || nextDate < earliestNextDate)) {
+                            earliestNextDate = nextDate;
+                        }
                     }
                 });
 
                 app.combinedPaymentAmountEl.textContent = formatAsCurrency(totalNextPayment);
+
+                // Countdown Logic
+                if (earliestNextDate) {
+                    const daysLeft = daysUntil(earliestNextDate);
+                     if (daysLeft === 0) {
+                        app.nextPaymentCountdownEl.innerHTML = `Due <span class="font-semibold text-yellow-600">Today</span>`;
+                    } else if (daysLeft < 0) {
+                        app.nextPaymentCountdownEl.innerHTML = `<span class="font-semibold text-red-600">Overdue</span>`;
+                    } else {
+                        app.nextPaymentCountdownEl.innerHTML = `in <span class="font-semibold text-gray-800">${daysLeft}</span> days`;
+                    }
+                } else if (state.streams.length > 0) {
+                     app.nextPaymentCountdownEl.textContent = 'All payments received';
+                } else {
+                    app.nextPaymentCountdownEl.textContent = '';
+                }
+
 
                 // Calculator Logic
                 const creditBalance = parseFloat(state.creditBalance) || 0;
